@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dance step viewer</title>
+<meta name="claude:search" content="A 3D viewer for dance-step motion capture files. Drop a .glb or .bvh exported from a video-to-mocap tool and play it on mannequins with orbit camera, slow motion, frame stepping, mirroring, section looping and per-dancer colours, then measure jitter and foot slide, fix it (swap mixed-up dancers, smooth, trim, rotate or move joints) and export the edited GLB. Opens .glb, .fbx and .bvh. Dark stage canvas with a coral accent, like a rehearsal-room playback tool or a mocap preview player.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141016);--ink:light-dark(#17131a,#efe9f2);--mute:light-dark(#5d5563,#b3a9b8);--line:light-dark(#e6e0e8,#2e2632);--panel:light-dark(#f6f3f7,#1c161f);--stage:#221a26;--acc:#ff5a3c;--b:#19b3a6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
+button:hover{border-color:var(--mute)}button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:20px max(4vw,16px) 12px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:baseline}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;font-weight:800;margin:0}
+header p{margin:0;color:var(--mute);max-width:70ch}
+</style>
+<header>
+  <h1>Dance step viewer</h1>
+  <p>Drop a <b>.glb</b>, <b>.fbx</b> or <b>.bvh</b> exported from DeepMotion, QuickMagic, Plask or any mocap tool. Files stay in your browser; nothing is uploaded.</p>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;padding:0 max(4vw,16px) 24px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;height:clamp(320px,62vh,760px);background:var(--stage);border-radius:14px;overflow:hidden}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+#msg{position:absolute;left:14px;top:12px;right:14px;color:#efe6f2;font-size:14px;pointer-events:none}
+#tag{position:absolute;left:14px;bottom:12px;color:#c9bccd;font-size:13px;pointer-events:none}
+#drop{position:absolute;inset:0;display:none;place-items:center;background:rgba(255,90,60,.18);border:3px dashed var(--acc);border-radius:14px;color:#fff;font-weight:800;font-size:22px}
+#stage.over #drop{display:grid}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+#play{width:92px;background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+#time{font-variant-numeric:tabular-nums;color:var(--mute);min-width:120px}
+#seek{flex:1 1 220px;height:44px;accent-color:var(--acc)}
+</style>
+<main>
+<section>
+  <div id="stage">
+    <div id="msg">Loading 3D engine…</div>
+    <div id="tag"></div>
+    <div id="drop">Drop to load</div>
+  </div>
+  <div class="bar">
+    <button id="play" aria-label="Play or pause">Pause</button>
+    <button id="back" aria-label="Previous frame">◀ frame</button>
+    <button id="fwd" aria-label="Next frame">frame ▶</button>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Timeline">
+    <span id="time">0.00 / 0.00 s</span>
+  </div>
+</section>
+
+<style>
+aside{background:var(--panel);border-radius:14px;padding:14px;display:grid;gap:16px;align-content:start}
+aside h2{font-size:15px;margin:0 0 6px;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+.row button{flex:1 1 auto;padding:0 10px}
+label.ck{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer}
+label.ck input{width:20px;height:20px;accent-color:var(--acc)}
+#figs{display:grid;gap:4px}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;flex:none}
+#loopinfo,.hint{color:var(--mute);font-size:14px;margin:6px 0 0}
+#file{display:none}
+aside h3{font-size:14px;margin:12px 0 6px;font-weight:600;color:var(--mute)}
+.field{display:flex;align-items:center;gap:10px;min-height:40px;flex-wrap:wrap}
+.field input[type=range]{flex:1 1 120px;accent-color:var(--acc);height:36px}
+select{min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 8px;flex:1}
+.wide{width:100%}.primary{margin-top:14px;background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+#hits button{min-height:36px;font-size:14px}
+#qcout table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}#qcout td,#qcout th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}#qcout th{font-weight:600}
+#qcout td.n{font-variant-numeric:tabular-nums;text-align:right}
+.scroll{overflow-x:auto}
+</style>
+<aside>
+  <div>
+    <h2>Files</h2>
+    <div class="row">
+      <button id="open">Open .glb / .fbx / .bvh</button>
+      <button id="clear">Clear</button>
+    </div>
+    <input id="file" type="file" accept=".glb,.fbx,.bvh" multiple>
+    <p class="hint">You can load several files, e.g. one per dancer.</p>
+  </div>
+  <div>
+    <h2>Speed</h2>
+    <div class="row" id="speeds"></div>
+  </div>
+  <div>
+    <h2>Camera</h2>
+    <div class="row" id="views"></div>
+  </div>
+  <div>
+    <h2>Display</h2>
+    <label class="ck"><input type="checkbox" id="mirror"> Mirror (learn facing the screen)</label>
+    <label class="ck"><input type="checkbox" id="skel"> Show skeleton</label>
+    <label class="ck"><input type="checkbox" id="tint" checked> Colour each dancer</label>
+    <label class="ck"><input type="checkbox" id="floor" checked> Floor grid</label>
+  </div>
+  <div>
+    <h2>Dancers</h2>
+    <div id="figs"></div>
+  </div>
+  <div>
+    <h2>Section (loop and edits)</h2>
+    <div class="row">
+      <button id="setA">Set start</button>
+      <button id="setB">Set end</button>
+      <button id="clrAB">Clear</button>
+    </div>
+    <p id="loopinfo">Whole clip</p>
+  </div>
+  <div id="editbox">
+    <h2>Quality check</h2>
+    <button id="qc" class="wide">Measure this file</button>
+    <div id="qcout" class="scroll"></div>
+    <p class="hint">Jitter: average frame-to-frame noise of the joints, scaled to a 1.70 m body. Foot slide: horizontal speed of a foot while it is on the floor. Use them to compare tools on the same clip.</p>
+    <h2 style="margin-top:18px">Edit and export</h2>
+    <label class="field" id="tgtrow" hidden>File <select id="target"></select></label>
+    <div class="row">
+      <button id="undo">Undo</button>
+      <button id="reset">Reset</button>
+    </div>
+    <h3>Dancer swap</h3>
+    <div class="row">
+      <button id="find">Find likely swaps</button>
+      <button id="swap">Swap in section</button>
+    </div>
+    <div class="row" id="hits"></div>
+    <h3>Smooth jitter</h3>
+    <label class="field">Strength <input type="range" id="smoothS" min="1" max="10" value="3"> <output id="smoothV">3</output></label>
+    <button id="smooth" class="wide">Smooth section</button>
+    <h3>Trim</h3>
+    <button id="trim" class="wide">Keep only the section</button>
+    <h3>Pose a joint</h3>
+    <label class="ck"><input type="checkbox" id="pose"> Pose mode: click a joint, then drag</label>
+    <div class="row" id="tmode"><button id="mRot" aria-pressed="true">Rotate (R)</button><button id="mMove" aria-pressed="false">Move (T)</button></div>
+    <label class="field">Blend (± frames) <input type="range" id="fall" min="0" max="30" value="6"> <output id="fallV">6</output></label>
+    <button id="export" class="wide primary" hidden>Export GLB (.zip)</button>
+    <p id="note" class="hint" aria-live="polite">Edits apply to the section if you set one, otherwise to the whole clip.</p>
+  </div>
+  <p class="hint">Keys: Space play/pause · ← → one frame · Ctrl+Z undo · drag to orbit, scroll to zoom.</p>
+</aside>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/BVHLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/libs/fflate.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/FBXLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/TransformControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/exporters/GLTFExporter.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const stage = $('stage'), msg = $('msg'), tag = $('tag');
+const FPS = 30, COLORS = [0xff5a3c, 0x19b3a6, 0xf2c14e, 0x8e7cf0];
+const say = t => { msg.textContent = t; };
+
+if (!window.THREE || !THREE.GLTFLoader) { say('Could not load the 3D engine. Check your connection and reload.'); throw new Error('three missing'); }
+
+// --- scene ---
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.setClearColor(0x221a26);
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 2000);
+camera.position.set(0, 1.6, 4.5);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.target.set(0, 1, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3040, .9));
+const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(3, 6, 4); scene.add(sun);
+const world = new THREE.Group(); scene.add(world);
+const grid = new THREE.GridHelper(10, 20, 0x8a7690, 0x3d3342); scene.add(grid);
+
+const ro = new ResizeObserver(() => {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+});
+ro.observe(stage);
+
+// --- state ---
+let items = [];      // {name, root, mixer, clips, action, helper, figs:[{name,obj,mats,color}]}
+let playing = true, speed = 1, t = 0, A = null, B = null, uid = 0;
+
+const duration = () => Math.max(0, ...items.map(i => i.action ? i.action.getClip().duration : 0));
+
+function figuresOf(root) {
+  // one figure per skeleton (DeepMotion exports one rig per tracked person)
+  const groups = new Map();
+  root.traverse(o => { if (o.isSkinnedMesh) { const k = o.skeleton.bones[0]; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); } });
+  if (groups.size > 1) return [...groups.values()].map((objs, i) => ({ objs, name: 'Dancer ' + (i + 1), skel: objs[0].skeleton }));
+  const meshes = o => { let n = 0; o.traverse(x => { if (x.isMesh) n += x.isSkinnedMesh ? 3 : 1; }); return n; };
+  let node = root, kids = [];
+  for (let d = 0; d < 4; d++) {
+    kids = node.children.filter(c => meshes(c) >= 3);
+    if (kids.length === 1) node = kids[0]; else break;
+  }
+  return kids.length > 1 ? kids.map(o => ({ objs: [o], name: o.name })) : [{ objs: [root], name: '' }];
+}
+
+function addItem(name, root, clips, helper, bvh = false) {
+  world.add(root);
+  const mixer = new THREE.AnimationMixer(helper && helper.skeleton ? helper : root);
+  const action = clips[0] ? mixer.clipAction(clips[0]) : null;
+  if (action) action.play();
+  const n = items.reduce((s, i) => s + i.figs.length, 0);
+  const figs = (bvh ? [{ objs: [root], name: '' }] : figuresOf(root)).map((f, k) => {
+    const mats = [];
+    f.objs.forEach(obj => obj.traverse(o => { if (o.isMesh && o.material) {
+      o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
+      [].concat(o.material).forEach(m => { if (m.color) mats.push({ m, orig: m.color.clone() }); });
+    }}));
+    return { name: f.name || (name + (k ? ' ' + (k + 1) : '')), objs: f.objs, skel: f.skel, mats, color: COLORS[(n + k) % COLORS.length] };
+  });
+  if (!helper) { helper = new THREE.SkeletonHelper(root); if (!helper.bones.length) helper = null; }
+  if (helper) { helper.visible = $('skel').checked || bvh; scene.add(helper); }
+  items.push({ id: ++uid, name, root, mixer, clips, action, helper, figs, bvh, orig: clips[0] ? clips[0].clone() : null, hist: [] });
+  refreshTargets();
+}
+
+function clearAll() {
+  items.forEach(i => { world.remove(i.root); if (i.helper) scene.remove(i.helper); });
+  items = []; t = 0; A = B = null; tag.textContent = ''; if (tc) tc.detach(); sel = null; refreshTargets();
+}
+
+// --- sample: two procedural figures doing a side-to-side basic ---
+function demo() {
+  const clipTracks = [];
+  const mk = (id, x, z, dir) => {
+    const mat = new THREE.MeshStandardMaterial({ color: 0xdedede, roughness: .6 });
+    const root = new THREE.Group(); root.name = id; root.position.x = x;
+    const hips = new THREE.Group(); hips.name = id + '_hips'; hips.position.y = .95; root.add(hips);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(.14, .12, .55, 16), mat); torso.position.y = .3; hips.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(.11, 20, 16), mat); head.position.y = .7; hips.add(head);
+    const legs = [-1, 1].map(s => {
+      const g = new THREE.Group(); g.name = id + (s < 0 ? '_legL' : '_legR'); g.position.x = .08 * s; hips.add(g);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(.06, .045, .9, 12), mat); leg.position.y = -.47; g.add(leg);
+      return g;
+    });
+    [-1, 1].forEach(s => { const arm = new THREE.Mesh(new THREE.CylinderGeometry(.04, .035, .55, 10), mat);
+      arm.position.set(.19 * s, .3, .08); arm.rotation.x = -.7; hips.add(arm); });
+    root.rotation.y = dir;
+    const T = [], px = [], ql = [], qr = [], qh = [];
+    const q = new THREE.Quaternion(), e = new THREE.Euler();
+    for (let k = 0; k <= 40; k++) {
+      const s = k / 10, ph = Math.PI * s;              // 4 s loop, one side-step per second
+      T.push(s);
+      px.push(x + .16 * Math.sin(ph / 2), 0, z);
+      const lift = Math.max(0, Math.sin(ph)) * .35, lift2 = Math.max(0, -Math.sin(ph)) * .35;
+      e.set(-lift, 0, 0); q.setFromEuler(e); ql.push(...q.toArray());
+      e.set(-lift2, 0, 0); q.setFromEuler(e); qr.push(...q.toArray());
+      e.set(0, 0, .06 * Math.sin(ph)); q.setFromEuler(e); qh.push(...q.toArray());
+    }
+    clipTracks.push(
+      new THREE.VectorKeyframeTrack(id + '.position', T, px),
+      new THREE.QuaternionKeyframeTrack(id + '_legL.quaternion', T, ql),
+      new THREE.QuaternionKeyframeTrack(id + '_legR.quaternion', T, qr),
+      new THREE.QuaternionKeyframeTrack(id + '_hips.quaternion', T, qh));
+    return root;
+  };
+  const group = new THREE.Group();
+  const a = mk('Dancer A', 0, .25, Math.PI), b = mk('Dancer B', 0, -.25, 0);
+  group.add(a, b);
+  addItem('Sample', group, [new THREE.AnimationClip('basic', 4, clipTracks)]);
+  tag.textContent = 'Sample: procedural demo figures, not a capture. Drop your file to replace.';
+}
+
+// --- loading ---
+const gltfLoader = new THREE.GLTFLoader(), bvhLoader = new THREE.BVHLoader();
+let demoOn = true;
+
+async function load(files) {
+  if (!files.length) return;
+  if (demoOn) { clearAll(); demoOn = false; }
+  for (const f of files) {
+    const ext = f.name.split('.').pop().toLowerCase();
+    say('Reading ' + f.name + '…');
+    try {
+      if (ext === 'glb') {
+        const buf = await f.arrayBuffer();
+        const gltf = await new Promise((ok, no) => gltfLoader.parse(buf, '', ok, no));
+        addItem(f.name, gltf.scene, gltf.animations);
+        if (!gltf.animations.length) say(f.name + ' has no animation (only a static model).');
+      } else if (ext === 'bvh') {
+        const res = bvhLoader.parse(await f.text());
+        const root = new THREE.Group(); root.name = f.name; root.add(res.skeleton.bones[0]);
+        const jm = new THREE.MeshStandardMaterial({ color: 0xdedede });
+        const sg = new THREE.SphereGeometry(1, 10, 8);
+        res.skeleton.bones.forEach(b => { const s = new THREE.Mesh(sg, jm); s.name = '_joint'; b.add(s); });
+        const helper = new THREE.SkeletonHelper(res.skeleton.bones[0]); helper.skeleton = res.skeleton;
+        addItem(f.name, root, [res.clip], helper, true);
+        fitBvh(root);
+      } else if (ext === 'fbx') {
+        const obj = new THREE.FBXLoader().parse(await f.arrayBuffer(), '');
+        addItem(f.name, obj, obj.animations || []);
+        fitScale(obj);
+        if (!(obj.animations || []).length) say(f.name + ' has no animation (only a static model).');
+      } else { say(f.name + ': use .glb, .fbx or .bvh.'); continue; }
+    } catch (err) { say('Could not read ' + f.name + ': ' + (err && err.message || err)); return; }
+  }
+  t = 0; apply(); frame(); renderFigs(); say(''); if ($('pose').checked) buildMarkers();
+}
+
+function fitScale(root) {
+  root.updateMatrixWorld(true);
+  const b = new THREE.Box3(), p = new THREE.Vector3();
+  root.traverse(o => { if (o.isBone) b.expandByPoint(o.getWorldPosition(p)); });
+  if (b.isEmpty()) b.setFromObject(root);
+  const h = b.max.y - b.min.y;
+  if (h > 10) root.scale.multiplyScalar(.01);          // file in centimetres
+}
+function fitBvh(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3(), p = new THREE.Vector3();
+  root.traverse(o => { if (o.isBone) box.expandByPoint(o.getWorldPosition(p)); });
+  const h = box.max.y - box.min.y || 1, k = h > 10 ? .01 : 1;   // most BVH exports are in cm
+  root.scale.setScalar(k);
+  root.traverse(o => { if (o.name === '_joint') o.scale.setScalar(.025 / k); });
+}
+
+// --- time ---
+function apply() {
+  for (const i of items) if (i.action) { i.action.time = Math.min(t, i.action.getClip().duration); i.mixer.update(0); }
+  const d = duration();
+  $('seek').value = d ? Math.round(t / d * 1000) : 0;
+  $('time').textContent = t.toFixed(2) + ' / ' + d.toFixed(2) + ' s';
+}
+function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : 'Play'; }
+function step(n) { setPlaying(false); const d = duration(); t = Math.min(Math.max(0, t + n / FPS), d); apply(); }
+
+// --- camera ---
+function box() {
+  const b = new THREE.Box3(), p = new THREE.Vector3();
+  world.updateMatrixWorld(true);
+  for (const i of items) i.root.traverse(o => { if (o.visible && (o.isBone || o.isMesh) && o.name !== '_joint') b.expandByPoint(o.getWorldPosition(p)); });
+  if (b.isEmpty()) b.set(new THREE.Vector3(-.5, 0, -.5), new THREE.Vector3(.5, 1.8, .5));
+  return b;
+}
+function frame(view = 'front') {
+  const b = box(), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
+  const r = Math.max(s.x, s.y, s.z, 1.2) * 2.5;
+  const dirs = { front: [0, .25, 1], side: [1, .25, 0], back: [0, .25, -1], top: [0, 1, .001], three: [.8, .45, .8] };
+  const v = new THREE.Vector3(...(dirs[view] || dirs.front)).normalize().multiplyScalar(r);
+  controls.target.copy(c); camera.position.copy(c).add(v); controls.update();
+  grid.position.y = b.min.y;
+}
+
+// --- dancers panel ---
+function tintAll() {
+  const on = $('tint').checked;
+  items.forEach(i => i.figs.forEach(f => f.mats.forEach(({ m, orig }) => on ? m.color.setHex(f.color) : m.color.copy(orig))));
+}
+function renderFigs() {
+  const all = items.flatMap(i => i.figs);
+  const box = $('figs'); box.textContent = '';
+  if (!all.length) { box.textContent = 'None loaded'; return; }
+  all.forEach((f, k) => {
+    const l = document.createElement('label'); l.className = 'ck';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.id = 'fig' + k; c.checked = f.objs[0].visible;
+    c.onchange = () => { f.objs.forEach(o => { o.visible = c.checked; }); };
+    const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = '#' + f.color.toString(16).padStart(6, '0');
+    const tx = document.createElement('span'); tx.textContent = f.name;
+    l.append(c, sw, tx); box.append(l);
+  });
+  tintAll();
+}
+
+// --- controls ---
+[.25, .5, .75, 1].forEach(v => {
+  const bt = document.createElement('button'); bt.textContent = v + '×'; bt.setAttribute('aria-pressed', v === 1);
+  bt.onclick = () => { speed = v; [...$('speeds').children].forEach(x => x.setAttribute('aria-pressed', x === bt)); };
+  $('speeds').append(bt);
+});
+[['front', 'Front'], ['side', 'Side'], ['back', 'Back'], ['top', 'Top'], ['three', '¾']].forEach(([k, n]) => {
+  const bt = document.createElement('button'); bt.textContent = n; bt.onclick = () => frame(k); $('views').append(bt);
+});
+$('play').onclick = () => setPlaying(!playing);
+$('back').onclick = () => step(-1);
+$('fwd').onclick = () => step(1);
+$('seek').oninput = e => { setPlaying(false); t = e.target.value / 1000 * duration(); apply(); };
+$('mirror').onchange = e => { if ($('pose').checked) { e.target.checked = false; return note('Turn off pose mode to mirror.'); } world.scale.x = e.target.checked ? -1 : 1; };
+$('skel').onchange = e => items.forEach(i => { if (i.helper) i.helper.visible = e.target.checked || i.bvh; });
+$('tint').onchange = tintAll;
+$('floor').onchange = e => { grid.visible = e.target.checked; };
+$('open').onclick = () => $('file').click();
+$('file').onchange = e => { load([...e.target.files]); e.target.value = ''; };
+$('clear').onclick = () => { clearAll(); demoOn = false; renderFigs(); apply(); say('Drop a .glb or .bvh here.'); };
+const loopText = () => { $('loopinfo').textContent = A == null && B == null ? 'Whole clip' : 'Looping ' + (A ?? 0).toFixed(2) + ' – ' + (B ?? duration()).toFixed(2) + ' s'; };
+$('setA').onclick = () => { A = t; if (B != null && B <= A) B = null; loopText(); };
+$('setB').onclick = () => { B = t; if (A != null && A >= B) A = null; loopText(); };
+$('clrAB').onclick = () => { A = B = null; loopText(); };
+addEventListener('keydown', e => {
+  if (e.target.matches('input[type=range],select')) return;
+  if (e.code === 'Space' && !e.target.closest('button,label')) { e.preventDefault(); setPlaying(!playing); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+});
+['dragenter', 'dragover'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); stage.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); stage.classList.remove('over'); }));
+stage.addEventListener('drop', e => load([...e.dataTransfer.files]));
+
+// --- editing ---
+const fmt = x => x.toFixed(2);
+const note = s => { $('note').textContent = s; };
+const sec = () => [A ?? 0, B ?? duration()];
+function refreshTargets() {
+  const sel_ = $('target'), ed = items.filter(i => !i.bvh && i.action), cur = sel_.value;
+  sel_.textContent = '';
+  ed.forEach(i => { const o = document.createElement('option'); o.value = i.id; o.textContent = i.name; sel_.append(o); });
+  if (ed.some(i => String(i.id) === cur)) sel_.value = cur;
+  $('tgtrow').hidden = ed.length < 2;
+  $('editbox').style.opacity = ed.length ? 1 : .5;
+}
+const target = () => items.find(i => String(i.id) === $('target').value && i.action) || items.find(i => !i.bvh && i.action);
+function nodeTracks(clip) {
+  const m = new Map();
+  for (const tr of clip.tracks) { const p = THREE.PropertyBinding.parseTrackName(tr.name); if (!m.has(p.nodeName)) m.set(p.nodeName, {}); m.get(p.nodeName)[p.propertyName] = tr; }
+  return m;
+}
+function rigNodes(item, clip, fig) {
+  let root = fig.objs[0];
+  if (fig.skel) { const b0 = fig.skel.bones[0]; root = b0.parent && b0.parent !== item.root ? b0.parent : b0; }
+  const m = nodeTracks(clip), out = [];
+  root.traverse(o => { const tr = m.get(o.name) || m.get(o.uuid); if (tr) out.push({ o, tr }); });
+  return out;
+}
+const sampler = tr => { const ip = tr.createInterpolant(), n = tr.getValueSize(); return x => Array.from(ip.evaluate(x)).slice(0, n); };
+function setClip(item, clip) {
+  const old = item.action.getClip();
+  item.action.stop(); item.mixer.uncacheAction(old); item.mixer.uncacheClip(old);
+  item.action = item.mixer.clipAction(clip); item.action.play(); item.clips[0] = clip;
+  t = Math.min(t, duration()); apply();
+}
+function commit(item, fn, label) {
+  if (!item) return note('Load a .glb first (BVH files can be viewed, not edited).');
+  const c = item.action.getClip().clone();
+  try { fn(c); } catch (e) { apply(); return note(e.message || String(e)); }
+  c.resetDuration(); item.hist.push(item.action.getClip()); if (item.hist.length > 40) item.hist.shift();
+  setClip(item, c); note(label + ' · ' + item.hist.length + ' edit' + (item.hist.length > 1 ? 's' : '') + ' (Undo available)');
+}
+function undo() { const it = target(); if (!it || !it.hist.length) return note('Nothing to undo.'); setClip(it, it.hist.pop()); note('Undone. ' + it.hist.length + ' edit(s) left.'); }
+function reset() { const it = target(); if (!it || !it.orig) return; it.hist.push(it.action.getClip()); setClip(it, it.orig.clone()); note('Back to the original clip (Undo restores your edits).'); }
+
+function swapSection() {
+  const it = target(); if (!it) return note('Load a .glb first.');
+  if (it.figs.length < 2) return note('Swap needs two dancers in the same file.');
+  const [a, b] = sec();
+  commit(it, c => {
+    const ra = rigNodes(it, c, it.figs[0]), rb = rigNodes(it, c, it.figs[1]);
+    if (!ra.length || ra.length !== rb.length) throw new Error('The two dancers have different rigs (' + ra.length + ' vs ' + rb.length + ' animated joints), so they cannot be swapped.');
+    for (let i = 0; i < ra.length; i++) for (const p of ['position', 'quaternion', 'scale']) {
+      const ta = ra[i].tr[p], tb = rb[i].tr[p]; if (!ta || !tb) continue;
+      const fromB = sampler(tb), fromA = sampler(ta), n = ta.getValueSize(), inR = x => x >= a - 1e-6 && x <= b + 1e-6;
+      const na = [], nb = [];
+      ta.times.forEach((x, k) => { if (inR(x)) na.push([k, fromB(x)]); });
+      tb.times.forEach((x, k) => { if (inR(x)) nb.push([k, fromA(x)]); });
+      na.forEach(([k, v]) => ta.values.set(v, k * n)); nb.forEach(([k, v]) => tb.values.set(v, k * n));
+    }
+  }, 'Swapped the dancers ' + fmt(a) + '–' + fmt(b) + ' s');
+}
+
+function findSwaps() {
+  const it = target(), out = $('hits'); out.textContent = '';
+  if (!it || it.figs.length < 2) return note('Needs a file with two dancers.');
+  const hits = countSwaps(it);
+  if (hits == null) return note('No root motion found to check.');
+  if (!hits.length) return note('No sudden jumps between dancers found.');
+  hits.forEach(h => { const bt = document.createElement('button'); bt.textContent = fmt(h) + ' s';
+    bt.onclick = () => { setPlaying(false); t = h; apply(); }; out.append(bt); });
+  note(hits.length + ' possible swap point(s). A wrong stretch usually lies between two of them: go to each, use Set start / Set end, then Swap in section.');
+}
+
+// quality check
+function countSwaps(it) {
+  if (it.figs.length < 2) return null;
+  const c = it.action.getClip(), ra = rigNodes(it, c, it.figs[0]), rb = rigNodes(it, c, it.figs[1]);
+  const pa = ra.find(r => r.tr.position), pb = rb.find(r => r.tr.position); if (!pa || !pb) return null;
+  world.updateMatrixWorld(true);
+  const SA = sampler(pa.tr.position), SB = sampler(pb.tr.position), ma = pa.o.parent.matrixWorld, mb = pb.o.parent.matrixWorld;
+  const W = (f, m, x) => new THREE.Vector3(...f(x)).applyMatrix4(m), floor = box().min.y, dt = 1 / FPS, hits = [];
+  let A0 = W(SA, ma, 0), B0 = W(SB, mb, 0); const lim = .15 * Math.max(A0.y - floor, B0.y - floor, 1e-3);
+  for (let x = dt; x <= c.duration + 1e-6; x += dt) {
+    const a1 = W(SA, ma, x), b1 = W(SB, mb, x), jA = a1.distanceTo(A0), jB = b1.distanceTo(B0);
+    if ((jA > lim && a1.distanceTo(B0) < jA * .6) || (jB > lim && b1.distanceTo(A0) < jB * .6)) { if (!hits.length || x - hits[hits.length - 1] > .3) hits.push(x); }
+    A0 = a1; B0 = b1;
+  }
+  return hits;
+}
+function quality() {
+  const it = target(), out = $('qcout'); out.textContent = '';
+  if (!it) return note('Load a file first.');
+  const c = it.action.getClip(), N = Math.max(3, Math.round(c.duration * FPS) + 1), keep = t;
+  const figs = it.figs.map(f => {
+    const nodes = (f.skel ? f.skel.bones : rigNodes(it, c, f).map(r => r.o)).filter(o => o.name !== '_joint');
+    return { f, nodes, tracks: nodes.map(() => []) };
+  });
+  const p = new THREE.Vector3();
+  for (let k = 0; k < N; k++) {
+    it.action.time = Math.min(k / FPS, c.duration); it.mixer.update(0); it.root.updateMatrixWorld(true);
+    figs.forEach(g => g.nodes.forEach((o, j) => { o.getWorldPosition(p); g.tracks[j].push(p.x, p.y, p.z); }));
+  }
+  t = keep; apply();
+  const rows = figs.map(g => {
+    if (!g.nodes.length) return [g.f.name, '—', '—'];
+    let ymin = 1e9, ymax = -1e9;
+    g.tracks.forEach(tr => { for (let k = 0; k < N; k++) { ymin = Math.min(ymin, tr[k * 3 + 1]); ymax = Math.max(ymax, tr[k * 3 + 1]); } });
+    const h = Math.max(ymax - ymin, 1e-3), toMm = 1.7 / h * 1000;
+    // jitter: RMS distance between each joint and the mean of its two neighbouring frames
+    let se = 0, n = 0;
+    g.tracks.forEach(tr => { for (let k = 1; k < N - 1; k++) { let d = 0; for (let e = 0; e < 3; e++) { const r = tr[k * 3 + e] - (tr[(k - 1) * 3 + e] + tr[(k + 1) * 3 + e]) / 2; d += r * r; } se += d; n++; } });
+    const jitter = Math.sqrt(se / Math.max(n, 1)) * toMm;
+    // foot slide: the 2 lowest joints at rest; horizontal speed while within 3% of body height of the floor
+    const lows = g.tracks.map((tr, j) => [j, tr[1]]).sort((a, b) => a[1] - b[1]).slice(0, 2).map(x => x[0]);
+    let sl = 0, sn = 0;
+    lows.forEach(j => { const tr = g.tracks[j]; for (let k = 1; k < N; k++) {
+      if (tr[k * 3 + 1] - ymin < .03 * h) { const dx = tr[k * 3] - tr[(k - 1) * 3], dz = tr[k * 3 + 2] - tr[(k - 1) * 3 + 2]; sl += Math.hypot(dx, dz) * FPS; sn++; } } });
+    const slide = sn ? sl / sn * 1.7 / h * 100 : NaN;
+    return [g.f.name, jitter.toFixed(1) + ' mm', isNaN(slide) ? '—' : slide.toFixed(1) + ' cm/s'];
+  });
+  const sw = countSwaps(it);
+  const tb = document.createElement('table');
+  tb.innerHTML = '<tr><th>Dancer</th><th>Jitter</th><th>Foot slide</th></tr>';
+  rows.forEach(r => { const tr = document.createElement('tr'); r.forEach((v, i) => { const td = document.createElement('td'); td.textContent = v; if (i) td.className = 'n'; tr.append(td); }); tb.append(tr); });
+  out.append(tb);
+  const sws = document.createElement('p'); sws.className = 'hint';
+  sws.textContent = sw == null ? 'Swaps: needs two dancers with root motion.' : 'Likely dancer swaps: ' + sw.length + (sw.length ? ' (at ' + sw.map(fmt).join(', ') + ' s)' : '');
+  out.append(sws);
+  const cp = document.createElement('button'); cp.textContent = 'Copy as text'; cp.className = 'wide';
+  const text = [it.name, ...rows.map(r => r.join('\t')), 'swaps\t' + (sw == null ? '—' : sw.length)].join('\n');
+  cp.onclick = async () => { try { await navigator.clipboard.writeText(text); note('Copied. Paste it into the test spreadsheet.'); } catch (e) { note('Could not copy here; select the table instead.'); } };
+  out.append(cp);
+  note('Measured ' + it.name + ' over ' + fmt(c.duration) + ' s.');
+}
+
+function smoothSection() {
+  const it = target(), st = +$('smoothS').value, [a, b] = sec();
+  const sg = st * .6, Rr = Math.ceil(sg * 2.5), w = [];
+  for (let k = -Rr; k <= Rr; k++) w.push(Math.exp(-(k * k) / (2 * sg * sg)));
+  commit(it, c => {
+    for (const tr of c.tracks) {
+      const n = tr.getValueSize(), N = tr.times.length; if (N < 3) continue;
+      const q = /quaternion$/.test(tr.name), src = tr.values.slice();
+      for (let i = 0; i < N; i++) {
+        const ti = tr.times[i]; if (ti < a - 1e-6 || ti > b + 1e-6) continue;
+        const acc = new Array(n).fill(0); let ws = 0;
+        for (let k = -Rr; k <= Rr; k++) {
+          const j = i + k; if (j < 0 || j >= N) continue;
+          let sgn = 1; if (q) { let d = 0; for (let e = 0; e < 4; e++) d += src[j * 4 + e] * src[i * 4 + e]; if (d < 0) sgn = -1; }
+          for (let e = 0; e < n; e++) acc[e] += sgn * src[j * n + e] * w[k + Rr]; ws += w[k + Rr];
+        }
+        for (let e = 0; e < n; e++) acc[e] /= ws;
+        if (q) { const l = Math.hypot(...acc) || 1; for (let e = 0; e < 4; e++) acc[e] /= l; }
+        tr.values.set(acc, i * n);
+      }
+    }
+  }, 'Smoothed ' + fmt(a) + '–' + fmt(b) + ' s at strength ' + st);
+}
+
+function trimSection() {
+  if (A == null && B == null) return note('Set a start and/or an end first.');
+  const it = target(), [a, b] = sec();
+  commit(it, c => { c.tracks.forEach(tr => { tr.trim(a, b); tr.shift(-a); }); }, 'Trimmed to ' + fmt(a) + '–' + fmt(b) + ' s');
+  A = B = null; loopText(); t = 0; apply();
+}
+
+// pose mode
+const tc = new THREE.TransformControls(camera, renderer.domElement);
+tc.setMode('rotate'); tc.setSpace('local'); tc.setSize(.8); scene.add(tc);
+const markers = new THREE.Group(); markers.visible = false; scene.add(markers);
+let sel = null, before = null;
+function buildMarkers() {
+  markers.clear();
+  const it = target(); if (!it) return;
+  const s = box().getSize(new THREE.Vector3()), r = Math.max(s.y, .5) * .014;
+  const g = new THREE.SphereGeometry(r, 10, 8), m = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: .85 });
+  const tr = nodeTracks(it.action.getClip());
+  it.root.traverse(o => { if ((o.isBone || o.type === 'Group' || o.type === 'Object3D') && tr.has(o.name) && (tr.get(o.name).quaternion || tr.get(o.name).position)) {
+    const s_ = new THREE.Mesh(g, m); s_.userData.bone = o; s_.renderOrder = 10; markers.add(s_); } });
+  note(markers.children.length + ' joints. Click one, drag the gizmo, release to write it into the animation.');
+}
+function updateMarkers() { if (markers.visible) markers.children.forEach(m => m.userData.bone.getWorldPosition(m.position)); }
+let beforePos = null;
+function setTMode(m) {
+  tc.setMode(m); tc.setSpace(m === 'translate' ? 'world' : 'local');
+  $('mRot').setAttribute('aria-pressed', m === 'rotate'); $('mMove').setAttribute('aria-pressed', m === 'translate');
+}
+tc.addEventListener('dragging-changed', e => {
+  controls.enabled = !e.value;
+  if (e.value) { setPlaying(false); before = sel && sel.bone.quaternion.clone(); beforePos = sel && sel.bone.position.clone(); }
+  else if (sel && before) (tc.getMode() === 'translate' ? commitMove : commitPose)();
+});
+function nearestKey(times, at) { let i0 = 0, best = 1e9; times.forEach((x, k) => { const d = Math.abs(x - at); if (d < best) { best = d; i0 = k; } }); return i0; }
+const falloff = (k, i0, W) => W ? .5 * (1 + Math.cos(Math.PI * (k - i0) / (W + 1))) : 1;
+function commitMove() {
+  const { item, bone } = sel, delta = bone.position.clone().sub(beforePos);
+  if (delta.lengthSq() < 1e-12) return;
+  const W = +$('fall').value, at = t;
+  commit(item, c => {
+    const m = nodeTracks(c), nt = m.get(bone.name) || m.get(bone.uuid) || {};
+    let tr = nt.position;
+    if (!tr) {   // joint had no position keys: create them from its rest position, on the same times as its rotation keys
+      const times = nt.quaternion ? Array.from(nt.quaternion.times) : Array.from({ length: Math.round(c.duration * FPS) + 1 }, (_, k) => k / FPS);
+      const vals = []; times.forEach(() => vals.push(beforePos.x, beforePos.y, beforePos.z));
+      tr = new THREE.VectorKeyframeTrack((bone.name || bone.uuid) + '.position', times, vals); c.tracks.push(tr);
+    }
+    const i0 = nearestKey(tr.times, at);
+    for (let k = Math.max(0, i0 - W); k <= Math.min(tr.times.length - 1, i0 + W); k++) {
+      const wt = falloff(k, i0, W);
+      tr.values[k * 3] += delta.x * wt; tr.values[k * 3 + 1] += delta.y * wt; tr.values[k * 3 + 2] += delta.z * wt;
+    }
+  }, 'Moved ' + (bone.name || 'joint') + ' at ' + fmt(at) + ' s (± ' + W + ' frames)');
+}
+function commitPose() {
+  const { item, bone } = sel, delta = bone.quaternion.clone().multiply(before.clone().invert());
+  if (1 - Math.abs(delta.w) < 1e-7) return;
+  const W = +$('fall').value, at = t;
+  commit(item, c => {
+    const m = nodeTracks(c), tr = (m.get(bone.name) || m.get(bone.uuid) || {}).quaternion;
+    if (!tr) throw new Error('This joint has no rotation keys to edit.');
+    let i0 = 0, best = 1e9; tr.times.forEach((x, k) => { const d = Math.abs(x - at); if (d < best) { best = d; i0 = k; } });
+    const q = new THREE.Quaternion(), I = new THREE.Quaternion(), dq = new THREE.Quaternion();
+    for (let k = Math.max(0, i0 - W); k <= Math.min(tr.times.length - 1, i0 + W); k++) {
+      const wt = W ? .5 * (1 + Math.cos(Math.PI * (k - i0) / (W + 1))) : 1;
+      dq.copy(I).slerp(delta, wt); q.fromArray(tr.values, k * 4).premultiply(dq).normalize(); q.toArray(tr.values, k * 4);
+    }
+  }, 'Posed ' + (bone.name || 'joint') + ' at ' + fmt(at) + ' s (± ' + W + ' frames)');
+}
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (!$('pose').checked || tc.axis !== null) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ptr.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hit = ray.intersectObjects(markers.children)[0];
+  if (hit) { const bone = hit.object.userData.bone; sel = { item: target(), bone }; tc.attach(bone); setPlaying(false); note('Selected ' + (bone.name || 'joint') + (tc.getMode() === 'translate' ? '. Drag an arrow to move it.' : '. Drag a ring to rotate it.')); }
+});
+
+// export
+let dl = null;
+(async () => { try { dl = await window.claude?.use?.('downloads'); } catch (e) { dl = null; } $('export').hidden = !dl; if (!dl) note('Edits work here; exporting needs this page opened in Claude.'); })();
+async function exportGlb() {
+  const it = target(); if (!it || !dl) return;
+  const tw = $('tint').checked; if (tw) { $('tint').checked = false; tintAll(); }
+  tc.detach(); markers.visible = false;
+  try {
+    apply();
+    const glb = await new Promise((ok, no) => new THREE.GLTFExporter().parse(it.root, ok, no, { binary: true, onlyVisible: false, animations: [it.action.getClip()] }));
+    const base = it.name.replace(/\.glb$/i, '').replace(/[^\w\- ]+/g, '_') + '-edited';
+    const zip = new JSZip(); zip.file(base + '.glb', glb);
+    await dl.save({ filename: base + '.zip', data: await zip.generateAsync({ type: 'blob' }) });
+    note('Saved ' + base + '.zip — unzip it to get ' + base + '.glb.');
+  } catch (e) {
+    note(e && e.code === 'declined' ? 'Export cancelled.' : 'Export failed: ' + ((e && (e.message || e.code)) || e));
+  } finally {
+    if (tw) { $('tint').checked = true; tintAll(); }
+    if ($('pose').checked) { markers.visible = true; if (sel) tc.attach(sel.bone); }
+  }
+}
+
+$('undo').onclick = undo; $('reset').onclick = reset;
+$('mRot').onclick = () => setTMode('rotate'); $('mMove').onclick = () => setTMode('translate');
+addEventListener('keydown', e => { if (!$('pose').checked || e.target.matches('input,select,textarea') || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'r') setTMode('rotate'); if (e.key === 't') setTMode('translate'); });
+$('swap').onclick = swapSection; $('find').onclick = findSwaps;
+$('smooth').onclick = smoothSection; $('trim').onclick = trimSection;
+$('export').onclick = exportGlb; $('qc').onclick = quality;
+$('smoothS').oninput = e => { $('smoothV').textContent = e.target.value; };
+$('fall').oninput = e => { $('fallV').textContent = e.target.value; };
+$('target').onchange = () => { tc.detach(); sel = null; if ($('pose').checked) buildMarkers(); $('hits').textContent = ''; };
+$('pose').onchange = e => {
+  if (e.target.checked) { if ($('mirror').checked) { $('mirror').checked = false; world.scale.x = 1; } setPlaying(false); markers.visible = true; buildMarkers(); }
+  else { markers.visible = false; tc.detach(); sel = null; }
+};
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); } });
+
+// --- loop ---
+const clock = new THREE.Clock();
+function tick() {
+  const dt = Math.min(clock.getDelta(), .1);
+  if (playing && items.length) {
+    const d = duration(), a = A ?? 0, b = B ?? d;
+    t += dt * speed;
+    if (t > b || t < a) t = a + ((t - a) % Math.max(b - a, 1e-3) + (b - a)) % Math.max(b - a, 1e-3);
+    apply();
+  }
+  updateMarkers(); controls.update(); renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+demo(); renderFigs(); apply(); frame('three'); say(''); tick();
+}
+</script>
+</body>
+</html>
