@@ -1,0 +1,4 @@
+# upload only the viewer; planning docs and test data stay local
+/*
+!/tools
+!/vercel.json

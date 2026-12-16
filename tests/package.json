@@ -1,0 +1,6 @@
+{
+  "name": "dummydance-tests",
+  "private": true,
+  "scripts": { "test": "node smoke.js" },
+  "devDependencies": { "playwright-core": "^1" }
+}

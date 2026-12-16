@@ -65,6 +65,13 @@
 - Pose mode também move articulações (T), não só gira (R).
 - Testes headless: métricas conferidas num arquivo com ruído conhecido; mover/desfazer ok; sem erros.
 
+### Revisão do visualizador e preparo dos testes A11/A2 (2026-12-16)
+
+- Corrigido: exportação fora do Claude (download normal do navegador); troca de dançarinos quando os dois esqueletos ficam sob o mesmo nó; deslizamento do pé usa um ponto de cada perna; tremor ignora os dedos (medidas anteriores de tremor não são comparáveis).
+- Teste automático em `tests/` (`npm install`, depois `npm test`; usa o Chrome instalado e precisa de internet). Planilhas em `validation/resultados/`.
+- **A10 ainda aberta:** `Lindy Hop in a day- 6 count basics_default.glb` abre com **1** dançarino só.
+- Limitação: arquivos .bvh tocam, mas "Measure this file" não os mede. Para comparar ferramentas, usar .glb ou .fbx.
+
 ### Compressões Lite previstas (§0.1), a confirmar quando cada módulo chegar
 
 - M2D: só o Passe A.
