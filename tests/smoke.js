@@ -121,6 +121,28 @@ function hipsX(buf) {
       console.log('ok  library file loads: ' + await page.textContent('#tag'));
     }
 
+    // ?file=<id>&t=<seconds> opens a library step directly
+    if (count) {
+      const url = page.url();
+      assert(url.includes('?file='), url);
+      await page.goto(url);
+      await page.waitForFunction(() => document.getElementById('tag').textContent && !document.getElementById('tag').textContent.startsWith('Sample') && !document.getElementById('msg').textContent);
+      console.log('ok  direct link ' + new URL(url).search);
+      await page.goto(url + '&t=3.5');
+      await page.waitForFunction(() => document.getElementById('time').textContent.startsWith('3.50 /'));
+      assert.strictEqual(await page.textContent('#play'), 'Play');
+      await page.click('#fwd');
+      await page.waitForFunction(() => location.search.endsWith('&t=3.53'));
+      await page.click('#play');
+      await page.waitForFunction(() => !location.search.includes('t=3'));
+      console.log('ok  time parameter opens paused and follows the timeline');
+      await page.click('#clear');
+      assert(!page.url().includes('file='), page.url());
+    }
+    await page.goto('http://viewer.test/?file=nope');
+    await page.waitForFunction(() => document.getElementById('msg').textContent.includes('No step'));
+    console.log('ok  unknown id is reported');
+
     const real = process.argv[2];
     if (real) {
       await page.click('#clear');

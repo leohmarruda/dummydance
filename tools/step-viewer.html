@@ -292,6 +292,7 @@ let demoOn = true;
 
 async function load(files) {
   if (!files.length) return;
+  setFileUrl(null);   // your own file: the address no longer points at a library step
   if (demoOn) { clearAll(); demoOn = false; }
   for (const f of files) {
     const ext = f.name.split('.').pop().toLowerCase();
@@ -345,8 +346,20 @@ function apply() {
   const d = duration();
   $('seek').value = d ? Math.round(t / d * 1000) : 0;
   $('time').textContent = t.toFixed(2) + ' / ' + d.toFixed(2) + ' s';
+  if (!playing) syncTimeUrl();
 }
-function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : 'Play'; }
+// while paused on a library step, keep &t= in the address so the link points at this moment
+let urlTimer = 0;
+function syncTimeUrl() {
+  clearTimeout(urlTimer);
+  urlTimer = setTimeout(() => {   // delayed: browsers limit how often the address can change
+    const u = new URL(location.href);
+    if (!u.searchParams.has('file')) return;
+    if (!playing && t > 0) u.searchParams.set('t', t.toFixed(2)); else u.searchParams.delete('t');
+    history.replaceState(null, '', u);
+  }, 250);
+}
+function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : 'Play'; syncTimeUrl(); }
 function step(n) { setPlaying(false); const d = duration(); t = Math.min(Math.max(0, t + n / FPS), d); apply(); }
 
 // --- camera ---
@@ -405,7 +418,7 @@ $('tint').onchange = tintAll;
 $('floor').onchange = e => { grid.visible = e.target.checked; };
 $('open').onclick = () => $('file').click();
 $('file').onchange = e => { load([...e.target.files]); e.target.value = ''; };
-$('clear').onclick = () => { clearAll(); demoOn = false; renderFigs(); apply(); say('Drop a .glb or .bvh here.'); };
+$('clear').onclick = () => { setFileUrl(null); clearAll(); demoOn = false; renderFigs(); apply(); say('Drop a .glb or .bvh here.'); };
 const loopText = () => { $('loopinfo').textContent = A == null && B == null ? 'Whole clip' : 'Looping ' + (A ?? 0).toFixed(2) + ' – ' + (B ?? duration()).toFixed(2) + ' s'; };
 $('setA').onclick = () => { A = t; if (B != null && B <= A) B = null; loopText(); };
 $('setB').onclick = () => { B = t; if (A != null && A >= B) A = null; loopText(); };
@@ -421,6 +434,32 @@ addEventListener('keydown', e => {
 stage.addEventListener('drop', e => load([...e.dataTransfer.files]));
 
 // --- library: the steps listed in library/index.json ---
+// ?file=<id>&t=<seconds> opens one directly, paused at that time if t is given.
+// The id is the entry's "id", or else its file name turned into a slug; the full file name works too.
+const slug = s => s.replace(/\.(glb|fbx|bvh)$/i, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+function setFileUrl(id) {
+  const u = new URL(location.href);
+  if (!id && !u.searchParams.has('file')) return;
+  if (id) u.searchParams.set('file', id); else u.searchParams.delete('file');
+  u.searchParams.delete('t');
+  history.replaceState(null, '', u);
+}
+async function readLibrary() {
+  const res = await fetch('library/index.json', { cache: 'no-cache' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return (await res.json()).map(e => typeof e === 'string' ? { file: e, name: e.replace(/\.(glb|fbx|bvh)$/i, '') } : e)
+    .map(e => ({ ...e, id: String(e.id || slug(e.file)) }));
+}
+async function openFromUrl() {
+  const q = new URLSearchParams(location.search), id = q.get('file'), at = parseFloat(q.get('t'));
+  if (!id) return;
+  try {
+    const entry = (await readLibrary()).find(e => e.id === id || e.file === id);
+    if (!entry) return say('No step "' + id + '" in the library.');
+    await openEntry(entry);
+    if (items.length && at >= 0) { t = Math.min(at, duration()); setPlaying(false); apply(); }
+  } catch (err) { say('Could not open step "' + id + '": ' + (err.message || err)); }
+}
 const libNote = s => { const p = document.createElement('p'); p.className = 'hint'; p.textContent = s; $('lib').append(p); };
 async function openEntry(e) {
   if (items.some(i => i.hist.length) && !confirm('Open this step? Edits you have not exported will be lost.')) return;
@@ -432,6 +471,7 @@ async function openEntry(e) {
     clearAll(); demoOn = false; loopText();
     await load([file]);
     tag.textContent = [e.name, e.credit, e.license].filter(Boolean).join(' · ');
+    if (items.length) setFileUrl(e.id);
   } catch (err) { say('Could not load ' + e.file + ' from the library: ' + (err.message || err)); }
 }
 async function showLibrary() {
@@ -441,9 +481,7 @@ async function showLibrary() {
   box.textContent = '';
   if (location.protocol === 'file:') return libNote('The library needs a web server. Use the published site, or run "npx serve tools" in the project folder.');
   try {
-    const res = await fetch('library/index.json', { cache: 'no-cache' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const list = (await res.json()).map(e => typeof e === 'string' ? { file: e, name: e.replace(/\.(glb|fbx|bvh)$/i, '') } : e);
+    const list = await readLibrary();
     box.textContent = '';
     if (!list.length) return libNote('The library is empty.');
     list.forEach(e => {
@@ -755,7 +793,7 @@ function tick() {
   updateMarkers(); controls.update(); renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
-demo(); renderFigs(); apply(); frame('three'); say(''); tick();
+demo(); renderFigs(); apply(); frame('three'); say(''); tick(); openFromUrl();
 }
 </script>
 </body>
