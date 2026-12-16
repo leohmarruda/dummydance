@@ -89,6 +89,38 @@ function hipsX(buf) {
     assert.deepStrictEqual(await exported(), { A_hips: -1, B_hips: 1 });
     console.log('ok  undo');
 
+    // library, served over http with a stand-in catalogue (the real folder is left alone)
+    await page.route('http://viewer.test/**', route => {
+      const p = new URL(route.request().url()).pathname;
+      if (p === '/library/index.json') return route.fulfill({ json: [{ file: 'two steps.glb', name: 'Two', license: 'CC BY' }] });
+      if (p === '/library/two%20steps.glb') return route.fulfill({ body: glb });
+      return route.fulfill({ path: path.join(__dirname, '..', 'tools', 'step-viewer.html'), contentType: 'text/html' });
+    });
+    await page.goto('http://viewer.test/');
+    await page.click('#libbtn');
+    await page.click('#lib button');
+    await page.waitForFunction(() => document.querySelectorAll('#figs label').length === 2);
+    assert.strictEqual(await page.textContent('#tag'), 'Two · CC BY');
+    console.log('ok  library lists and loads a step');
+
+    // every entry of the real catalogue must load
+    await page.unroute('http://viewer.test/**');
+    await page.route('http://viewer.test/**', route => {
+      const p = decodeURIComponent(new URL(route.request().url()).pathname);
+      const file = path.join(__dirname, '..', 'tools', p === '/' ? 'step-viewer.html' : p);
+      return fs.existsSync(file) ? route.fulfill({ path: file, ...(p === '/' && { contentType: 'text/html' }) }) : route.fulfill({ status: 404 });
+    });
+    await page.goto('http://viewer.test/');
+    await page.click('#libbtn');
+    const count = require('../tools/library/index.json').length;
+    if (count) await page.waitForSelector('#lib button');
+    assert.strictEqual(await page.locator('#lib button').count(), count);
+    for (let i = 0; i < count; i++) {
+      await page.locator('#lib button').nth(i).click();
+      await page.waitForFunction(() => document.getElementById('tag').textContent && !document.getElementById('msg').textContent);
+      console.log('ok  library file loads: ' + await page.textContent('#tag'));
+    }
+
     const real = process.argv[2];
     if (real) {
       await page.click('#clear');

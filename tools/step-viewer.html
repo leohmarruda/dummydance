@@ -73,6 +73,9 @@ label.ck input{width:20px;height:20px;accent-color:var(--acc)}
 .sw{display:inline-block;width:14px;height:14px;border-radius:4px;flex:none}
 #loopinfo,.hint{color:var(--mute);font-size:14px;margin:6px 0 0}
 #file{display:none}
+#lib{margin-top:8px;display:grid;gap:6px}#lib[hidden]{display:none}
+#lib button{text-align:left;padding:6px 12px}
+#lib small{display:block;color:var(--mute)}
 aside h3{font-size:14px;margin:12px 0 6px;font-weight:600;color:var(--mute)}
 .field{display:flex;align-items:center;gap:10px;min-height:40px;flex-wrap:wrap}
 .field input[type=range]{flex:1 1 120px;accent-color:var(--acc);height:36px}
@@ -89,7 +92,9 @@ select{min-height:40px;border-radius:10px;border:1px solid var(--line);backgroun
     <div class="row">
       <button id="open">Open .glb / .fbx / .bvh</button>
       <button id="clear">Clear</button>
+      <button id="libbtn" aria-expanded="false" aria-controls="lib">Library</button>
     </div>
+    <div id="lib" hidden></div>
     <input id="file" type="file" accept=".glb,.fbx,.bvh" multiple>
     <p class="hint">You can load several files, e.g. one per dancer.</p>
   </div>
@@ -414,6 +419,42 @@ addEventListener('keydown', e => {
 ['dragenter', 'dragover'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); stage.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => stage.addEventListener(ev, e => { e.preventDefault(); stage.classList.remove('over'); }));
 stage.addEventListener('drop', e => load([...e.dataTransfer.files]));
+
+// --- library: the steps listed in library/index.json ---
+const libNote = s => { const p = document.createElement('p'); p.className = 'hint'; p.textContent = s; $('lib').append(p); };
+async function openEntry(e) {
+  if (items.some(i => i.hist.length) && !confirm('Open this step? Edits you have not exported will be lost.')) return;
+  say('Loading ' + (e.name || e.file) + '…');
+  try {
+    const res = await fetch('library/' + encodeURIComponent(e.file));
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const file = new File([await res.blob()], e.file);
+    clearAll(); demoOn = false; loopText();
+    await load([file]);
+    tag.textContent = [e.name, e.credit, e.license].filter(Boolean).join(' · ');
+  } catch (err) { say('Could not load ' + e.file + ' from the library: ' + (err.message || err)); }
+}
+async function showLibrary() {
+  const box = $('lib');
+  box.hidden = !box.hidden; $('libbtn').setAttribute('aria-expanded', !box.hidden);
+  if (box.hidden) return;
+  box.textContent = '';
+  if (location.protocol === 'file:') return libNote('The library needs a web server. Use the published site, or run "npx serve tools" in the project folder.');
+  try {
+    const res = await fetch('library/index.json', { cache: 'no-cache' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const list = (await res.json()).map(e => typeof e === 'string' ? { file: e, name: e.replace(/\.(glb|fbx|bvh)$/i, '') } : e);
+    box.textContent = '';
+    if (!list.length) return libNote('The library is empty.');
+    list.forEach(e => {
+      const bt = document.createElement('button'), sm = document.createElement('small');
+      bt.textContent = e.name || e.file;
+      sm.textContent = [e.dance, e.level, e.credit, e.license].filter(Boolean).join(' · ');
+      bt.append(sm); bt.onclick = () => openEntry(e); box.append(bt);
+    });
+  } catch (err) { libNote('Could not read the library: ' + (err.message || err)); }
+}
+$('libbtn').onclick = showLibrary;
 
 // --- editing ---
 const fmt = x => x.toFixed(2);
